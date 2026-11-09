@@ -2,6 +2,7 @@
 #define PUMA_WARM_START_H
 
 #include <complex>
+#include <cstdio>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -51,6 +52,38 @@ inline WarmStartStatus readWarmStartComplex64(
     return WARM_START_INVALID;
   }
   return WARM_START_LOADED;
+}
+
+inline bool writeWarmStartComplex64Atomic(
+    const std::string& filename,
+    const std::vector<std::complex<float> >& coefficients,
+    std::string& error)
+{
+  error.clear();
+  const std::string temporary_filename = filename + ".tmp";
+  std::ofstream output(
+      temporary_filename.c_str(), std::ios::binary | std::ios::trunc);
+  if (!output.is_open()) {
+    error = "could not open temporary checkpoint";
+    return false;
+  }
+  if (!coefficients.empty()) {
+    output.write(
+        reinterpret_cast<const char*>(&coefficients[0]),
+        coefficients.size() * sizeof(std::complex<float>));
+  }
+  output.close();
+  if (!output) {
+    error = "failed while writing checkpoint";
+    std::remove(temporary_filename.c_str());
+    return false;
+  }
+  if (std::rename(temporary_filename.c_str(), filename.c_str()) != 0) {
+    error = "could not atomically publish checkpoint";
+    std::remove(temporary_filename.c_str());
+    return false;
+  }
+  return true;
 }
 
 inline bool selectLocalWarmStart(

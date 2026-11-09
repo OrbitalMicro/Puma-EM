@@ -25,6 +25,7 @@ int main()
 {
   const std::string valid_path = "test_warm_start_valid.bin";
   const std::string invalid_path = "test_warm_start_invalid.bin";
+  const std::string checkpoint_path = "test_warm_start_checkpoint.bin";
   std::vector<std::complex<float> > expected;
   expected.push_back(std::complex<float>(1.0f, -1.0f));
   expected.push_back(std::complex<float>(2.0f, -2.0f));
@@ -41,6 +42,14 @@ int main()
       WARM_START_LOADED);
   assert(loaded == expected);
   assert(error.empty());
+
+  assert(writeWarmStartComplex64Atomic(checkpoint_path, expected, error));
+  assert(error.empty());
+  assert(
+      readWarmStartComplex64(
+          checkpoint_path, expected.size(), loaded, error) ==
+      WARM_START_LOADED);
+  assert(loaded == expected);
 
   std::vector<int> local_indices;
   local_indices.push_back(3);
@@ -66,6 +75,7 @@ int main()
 
   std::remove(valid_path.c_str());
   std::remove(invalid_path.c_str());
+  std::remove(checkpoint_path.c_str());
   std::cout << "warm-start tests passed" << std::endl;
   return 0;
 }

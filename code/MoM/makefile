@@ -6,7 +6,7 @@ LIBAMOS_ZBESH_PATH = ./amos/zbesh/
 LIBITERATIVE_PATH = ./iterative/
 WORKING_DIR_PATH =  $(PWD)
 
-.PHONY: test_frob_blocks test_warm_start testRHSCache
+.PHONY: test_frob_blocks test_warm_start test_solver_controls testRHSCache
 
 ifndef LIBLAPACK
   LIBLAPACK:=-lLOCAL_LAPACK
@@ -24,6 +24,10 @@ test_frob_blocks: test_frob_blocks.cpp frob_blocks.h
 test_warm_start: test_warm_start.cpp warm_start.h
 	$(CC) $(filter-out -c,$(CFLAGS)) test_warm_start.cpp -o test_warm_start
 	./test_warm_start
+
+test_solver_controls: test_solver_controls.cpp solver_controls.h
+	$(CC) $(filter-out -c,$(CFLAGS)) test_solver_controls.cpp -o test_solver_controls
+	./test_solver_controls
 
 testMPI: testMPI.o
 	$(MPICC) $(INCLUDE_PATH) testMPI.o $(LIB_SEARCH_PATH) -lblitz -lm -o testMPI
@@ -90,7 +94,7 @@ compute_Z_near.o: compute_Z_near.cpp readWriteBlitzArrayFromFile.h Z_EJ_Z_HJ.h s
 	$(MPICC) $(INCLUDE_PATH) $(CFLAGS) compute_Z_near.cpp
 compute_SAI_precond.o: compute_SAI_precond.cpp readWriteBlitzArrayFromFile.h
 	$(MPICC) $(INCLUDE_PATH) $(CFLAGS) compute_SAI_precond.cpp
-mpi_mlfma.o: mpi_mlfma.cpp rhs_cache.h Z_sparse_MLFMA.h mesh.h octtree.h octtree.cpp level.h level.cpp ./iterative/iterative.h V_E_V_H.h alpha_computation.h V_E_V_H_dipole.cpp V_E_V_H_plane.cpp EMConstants.h warm_start.h
+mpi_mlfma.o: mpi_mlfma.cpp rhs_cache.h solver_controls.h Z_sparse_MLFMA.h mesh.h octtree.h octtree.cpp level.h level.cpp ./iterative/iterative.h V_E_V_H.h alpha_computation.h V_E_V_H_dipole.cpp V_E_V_H_plane.cpp EMConstants.h warm_start.h
 	$(MPICC) $(INCLUDE_PATH) $(CFLAGS) mpi_mlfma.cpp
 distribute_Z_cubes.o: distribute_Z_cubes.cpp octtree.h octtree.cpp level.h level.cpp EMConstants.h
 	$(MPICC) $(INCLUDE_PATH) $(CFLAGS) distribute_Z_cubes.cpp
@@ -130,7 +134,7 @@ GL.o: GL.cpp
 
 
 clean:
-	rm -f *.o *.a *.txt *~ *.pyc octtree mpi_mlfma testMPI testRHSCache test_frob_blocks test_warm_start communicateZnearBlocks mesh_functions_seb mesh_cubes distribute_Z_cubes RWGs_renumbering compute_Z_near compute_SAI_precond;
+	rm -f *.o *.a *.txt *~ *.pyc octtree mpi_mlfma testMPI testRHSCache test_frob_blocks test_warm_start test_solver_controls communicateZnearBlocks mesh_functions_seb mesh_cubes distribute_Z_cubes RWGs_renumbering compute_Z_near compute_SAI_precond;
 	cd $(LIBAMOS_ZBESH_PATH); make clean;
 	cd $(LIBZGELS_PATH); make clean;
 	cd $(LIBITERATIVE_PATH); make clean;

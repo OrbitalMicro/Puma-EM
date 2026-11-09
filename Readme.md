@@ -89,6 +89,19 @@ Choose a master node, open a terminal, and simply type:
 See the `doc/EXAMPLES` file for other examples, then play around with the
 [`simulation_parameters.py`](run_in_out/simulation_parameters.py) file.
 
+## Solver convergence controls
+
+`params_simu.TOL` remains the Krylov stopping target. By default, the
+independently recomputed true residual must satisfy the same tolerance. Set
+`PUMA_TRUE_RESIDUAL_TOL` to a finite positive value to use a separate
+acceptance threshold; invalid values fail before the solve.
+
+After every iterative solve, Puma writes
+`ZI_provisional_complex64.bin` and its coefficient count before evaluating the
+true-residual gate. This checkpoint uses the global complex64 RWG ordering
+accepted by `ZI_initial_complex64.bin` and remains provisional until the
+convergence gate passes.
+
 
 ## Code documentation
 

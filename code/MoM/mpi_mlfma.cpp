@@ -24,6 +24,7 @@ using namespace std;
 #include "EMConstants.h"
 #include "warm_start.h"
 #include "rhs_cache.h"
+#include "solver_controls.h"
 
 bool warmTraceEnabled()
 {
@@ -644,6 +645,35 @@ void computeForOneExcitation(Octtree & octtree,
   local_target_mesh.resizeToZero();
   // iterative solving
   readDoubleFromASCIIFile(ITERATIVE_DATA_PATH + "TOL.txt", TOL);
+  double trueResidualTolerance = TOL;
+  string trueResidualToleranceError;
+  if (!std::isfinite(TOL) || TOL <= 0.0) {
+    if (my_id == master) {
+      cerr << "Solver target tolerance must be finite and positive" << endl;
+    }
+    MPI_Abort(MPI_COMM_WORLD, 95);
+  }
+  if (!readPositiveEnvironmentDouble(
+          "PUMA_TRUE_RESIDUAL_TOL",
+          TOL,
+          trueResidualTolerance,
+          trueResidualToleranceError)) {
+    if (my_id == master) {
+      cerr << "Invalid PUMA_TRUE_RESIDUAL_TOL: "
+           << trueResidualToleranceError << endl;
+    }
+    MPI_Abort(MPI_COMM_WORLD, 95);
+  }
+  if (my_id == master) {
+    cout << "solver-target-tolerance=" << TOL
+         << " true-residual-gate-tolerance=" << trueResidualTolerance
+         << endl;
+    writeDoubleToASCIIFile(
+        RESULT_DATA_PATH + "solver_target_tolerance.txt", TOL);
+    writeDoubleToASCIIFile(
+        RESULT_DATA_PATH + "true_residual_gate_tolerance.txt",
+        trueResidualTolerance);
+  }
   readIntFromASCIIFile(ITERATIVE_DATA_PATH + "RESTART.txt", RESTART);
   readIntFromASCIIFile(ITERATIVE_DATA_PATH + "MAXITER.txt", MAXITER);
   blitz::Array<std::complex<float>, 1> ZI(N_local_RWG);
@@ -678,6 +708,44 @@ void computeForOneExcitation(Octtree & octtree,
     exit(1);
   }
 
+  blitz::Array<std::complex<float>, 1> provisionalGlobal(N_RWG);
+  blitz::Array<std::complex<float>, 1> checkpointRecvBuf;
+  provisionalGlobal = 0.0;
+  if (my_id == master) {
+    checkpointRecvBuf.resize(N_RWG);
+    checkpointRecvBuf = 0.0;
+  }
+  for (unsigned int index = 0; index < localRWGNumbers.size(); ++index) {
+    provisionalGlobal(localRWGNumbers(index)) = ZI(index);
+  }
+  MPI_Reduce(
+      provisionalGlobal.data(),
+      checkpointRecvBuf.data(),
+      N_RWG,
+      MPI_COMPLEX,
+      MPI_SUM,
+      master,
+      MPI_COMM_WORLD);
+  if (my_id == master) {
+    vector<complex<float> > checkpoint(N_RWG);
+    for (int index = 0; index < N_RWG; ++index) {
+      checkpoint[index] = checkpointRecvBuf(index);
+    }
+    string checkpointError;
+    const string checkpointFilename =
+        RESULT_DATA_PATH + "ZI_provisional_complex64.bin";
+    if (!writeWarmStartComplex64Atomic(
+            checkpointFilename, checkpoint, checkpointError)) {
+      cerr << "Could not preserve provisional solver checkpoint "
+           << checkpointFilename << ": " << checkpointError << endl;
+      MPI_Abort(MPI_COMM_WORLD, 97);
+    }
+    writeIntToASCIIFile(
+        RESULT_DATA_PATH + "ZI_provisional_count.txt", N_RWG);
+    cout << "provisional-solver-checkpoint=" << checkpointFilename
+         << " coefficients=" << N_RWG << endl;
+  }
+
   blitz::Array<std::complex<float>, 1> trueResidual(V_CFIE.shape());
   trueResidual = V_CFIE - matvec(ZI);
   double localResidualNorm2 = squareNorm2(trueResidual);
@@ -694,14 +762,18 @@ void computeForOneExcitation(Octtree & octtree,
     trueResidualFile.precision(17);
     trueResidualFile << trueRelativeResidual << endl;
     trueResidualFile.close();
+    writeDoubleToASCIIFile(
+        RESULT_DATA_PATH + "estimated_residual.txt", error);
     cout << "true-relative-residual=" << trueRelativeResidual
          << " krylov-iterations=" << iter << " solver-flag=" << flag << endl;
   }
   if ((flag!=0) || (!std::isfinite(error)) || (!std::isfinite(trueRelativeResidual))
-      || (error>TOL) || (trueRelativeResidual>TOL)) {
+      || (error>TOL) || (trueRelativeResidual>trueResidualTolerance)) {
     if (my_id==master) {
       cerr << "Solver convergence gate failed: estimated=" << error
-           << " true=" << trueRelativeResidual << " tolerance=" << TOL
+           << " solver-target=" << TOL
+           << " true=" << trueRelativeResidual
+           << " true-residual-gate=" << trueResidualTolerance
            << " flag=" << flag << endl;
     }
     MPI_Abort(MPI_COMM_WORLD, 94);
