@@ -24,6 +24,7 @@ using namespace std;
 #include "EMConstants.h"
 #include "warm_start.h"
 #include "rhs_cache.h"
+#include "mpi_idle_wait.h"
 
 bool warmTraceEnabled()
 {
@@ -554,6 +555,27 @@ void computeForOneExcitation(Octtree & octtree,
   blitz::Range all = blitz::Range::all();
   int num_procs = MPI::COMM_WORLD.Get_size(), my_id = MPI::COMM_WORLD.Get_rank();
   const int master = 0, N_local_RWG = local_target_mesh.N_local_RWG;
+  unsigned long long mpi_idle_sleep_us = 0;
+  std::string mpi_idle_error;
+  if (!readMpiIdleSleepUsEnvironment(
+          mpi_idle_sleep_us, mpi_idle_error)) {
+    cerr << "Invalid PUMA_MPI_IDLE_SLEEP_US on rank " << my_id
+         << ": " << mpi_idle_error << endl;
+    MPI_Abort(MPI_COMM_WORLD, 95);
+  }
+  if (mpi_idle_sleep_us > 0) {
+    std::ostringstream setting;
+    setting << "mpi-idle-sleep-us=" << mpi_idle_sleep_us;
+    appendWarmTrace(SIMU_DIR, my_id, setting.str());
+    if (my_id == master) {
+      const string setting_filename =
+          RESULT_DATA_PATH + "mpi_idle_sleep_us.txt";
+      ofstream setting_file(setting_filename.c_str());
+      setting_file << mpi_idle_sleep_us << endl;
+      setting_file.close();
+      cout << "PUMA_MPI_IDLE_SLEEP_US=" << mpi_idle_sleep_us << endl;
+    }
+  }
   const float w = octtree.w;
   const std::complex<float> eps_r = octtree.eps_r, mu_r = octtree.mu_r;
   const std::complex<double> eps = static_cast<float>(eps_0) * eps_r;
@@ -640,6 +662,24 @@ void computeForOneExcitation(Octtree & octtree,
     blitz::Array<std::complex<float>, 1> V_CFIE_tmp;
     local_V_CFIE_plane (V_CFIE_tmp, E_inc, k_hat, r_ref, local_target_mesh, octtree.w, octtree.eps_r, octtree.mu_r, octtree.CFIE, V_FULL_PRECISION);
     V_CFIE += V_CFIE_tmp;
+  }
+  if (mpi_idle_sleep_us > 0) {
+    appendWarmTrace(SIMU_DIR, my_id, "rhs-local-complete");
+    unsigned long long sleep_count = 0;
+    const int wait_error = waitForPostRhsRanks(
+        mpi_idle_sleep_us, MPI_COMM_WORLD, &sleep_count);
+    if (wait_error != MPI_SUCCESS) {
+      char mpi_error_text[MPI_MAX_ERROR_STRING];
+      int mpi_error_length = 0;
+      MPI_Error_string(
+          wait_error, mpi_error_text, &mpi_error_length);
+      cerr << "Post-RHS idle wait failed on rank " << my_id << ": "
+           << string(mpi_error_text, mpi_error_length) << endl;
+      MPI_Abort(MPI_COMM_WORLD, 96);
+    }
+    std::ostringstream ready_phase;
+    ready_phase << "rhs-all-ranks-ready idle-sleeps=" << sleep_count;
+    appendWarmTrace(SIMU_DIR, my_id, ready_phase.str());
   }
   local_target_mesh.resizeToZero();
   // iterative solving

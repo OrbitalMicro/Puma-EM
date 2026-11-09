@@ -89,6 +89,27 @@ Choose a master node, open a terminal, and simply type:
 See the `doc/EXAMPLES` file for other examples, then play around with the
 [`simulation_parameters.py`](run_in_out/simulation_parameters.py) file.
 
+### Optional post-RHS idle wait
+
+Large per-rank differences in local dipole-RHS work can leave early ranks
+spinning in the first warm-start collective. Set `PUMA_MPI_IDLE_SLEEP_US` to a
+positive integer number of microseconds to replace only that post-local-RHS
+wait with an `MPI_Ibarrier` progress loop that calls `MPI_Test` and sleeps
+between incomplete tests:
+
+    $ PUMA_MPI_IDLE_SLEEP_US=5000 ./run.sh -n 22
+
+Unset and zero retain the original behavior. Invalid, signed, whitespace, and
+non-integer values are rejected. A positive setting is written to
+`result/mpi_idle_sleep_us.txt`, printed in the run log, and included in warm
+traces when `PUMA_WARM_TRACE=1`.
+
+Larger values reduce waiting-rank CPU use but can add up to roughly one sleep
+interval before a rank next calls `MPI_Test`. This setting does not alter
+solver collectives, MLFMA work, the RHS values, or convergence controls. Use
+the same value on every MPI rank and record it with the rank count and image
+provenance.
+
 
 ## Code documentation
 
